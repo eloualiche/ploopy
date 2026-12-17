@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/zsh
 # Walk the A+ LEDs through each Rex status, using a throwaway Rex session
 # ("ledtest") whose terminal reports statuses with OSC 7501.
 # The background helper is paused meanwhile and a test helper that only
@@ -7,7 +7,9 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # The helper's LaunchAgent: override with PLOOPY_PLIST, else the first *ploopy* plist.
-PLIST="${PLOOPY_PLIST:-$(ls "$HOME"/Library/LaunchAgents/*ploopy*.plist | head -1)}"
+plists=("$HOME"/Library/LaunchAgents/*ploopy*.plist(N))
+PLIST="${PLOOPY_PLIST:-${plists[1]:-}}"
+[[ -n "$PLIST" ]] || { echo "no ploopy LaunchAgent found; set PLOOPY_PLIST" >&2; exit 1; }
 AGENT="gui/$(id -u)/$(basename "$PLIST" .plist)"
 
 inner='
