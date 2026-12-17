@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/zsh
 # Build, sign and install ploopy-agent.
 #
 #   ./install.sh            build, sign, install to ~/.local/libexec/ploopy-agent
@@ -9,6 +9,9 @@
 # (saved there for next time). A stable identity keeps the macOS permission to
 # post events across rebuilds: the designated requirement names the
 # certificate, not the binary's hash.
+#
+# zsh, not bash: every Mac has a current zsh at /bin/zsh, while its bash is
+# frozen at 3.2.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -106,8 +109,8 @@ render_plist() {
 
 # Bootstraps $1, retrying: launchd refuses for a moment after a bootout.
 bootstrap_plist() {
-    local _
-    for _ in 1 2 3 4 5; do
+    local attempt
+    for attempt in 1 2 3 4 5; do
         if launchctl bootstrap "gui/$(id -u)" "$1" 2>/dev/null; then
             return 0
         fi
@@ -120,7 +123,7 @@ bootstrap_plist() {
 # the new definition will not load, puts the previous one back and loads it,
 # so a failed reinstall does not leave the agent stopped.
 load_agent() {
-    local job backup gone=""
+    local job backup gone="" i
     job="gui/$(id -u)/$LABEL"
     backup="$HOME/.config/ploopy/launchd-prev.plist"
     if [[ -e "$PLIST" ]]; then
@@ -131,7 +134,7 @@ load_agent() {
         launchctl bootout "$job" 2>/dev/null || true
         # bootout returns before the job is gone. The agent stops within about
         # 3 s; launchd itself kills it after 20 s.
-        for _ in $(seq 300); do
+        for i in $(seq 300); do
             if ! launchctl print "$job" >/dev/null 2>&1; then
                 gone=1
                 break
