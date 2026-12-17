@@ -42,6 +42,22 @@ private func write(_ text: String) -> URL {
     #expect(logged.allSatisfy { $0.contains("out of range") })
 }
 
+@Test func ballCurveDefaults() {
+    let c = ScrollConfig()
+    #expect(c.ballSpeedLow == 0.6)
+    #expect(c.ballAccel == 0.5)
+    #expect(c.ballAccelExponent == 1.5)
+    #expect(c.ballGainMax == 15)
+}
+
+@Test func ballCurveOutOfRange() {
+    var logged: [String] = []
+    let c = AgentConfig.load(from: write(#"{"scroll":{"ballAccelExponent":5,"ballAccel":-1}}"#)) { logged.append($0) }
+    #expect(c.scroll.ballAccelExponent == 1.5)
+    #expect(c.scroll.ballAccel == 0.5)
+    #expect(logged.count == 2)
+}
+
 @Test func onlyAppDecodes() {
     let c = AgentConfig.load(from: write(#"{"onlyApp":"ledtest"}"#)) { _ in }
     #expect(c.onlyApp == "ledtest")

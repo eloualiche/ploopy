@@ -15,10 +15,15 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
     public var momentumDecay = 0.92        // per 8 ms frame (~0.3 s glide)
     public var signY = 1.0                 // -1 flips a direction
     public var signX = 1.0
+    // Ball acceleration, a power curve on the smoothed ball speed s:
+    //   gain = 1 + ballAccel * (s - ballSpeedLow) ^ ballAccelExponent, capped at ballGainMax
+    // Below ballSpeedLow (~0.5 in/s) the ball is precise (gain 1); above it,
+    // the boost keeps growing: ~2.9x at 3 counts/ms, ~7.3x at 6, 15x from ~10.
     public var ballPxPerCount = 0.15       // slow ball: one inch ~ 180 px
-    public var ballGainMax = 6.0           // fast flicks: up to 6x
-    public var ballSpeedLow = 0.6
-    public var ballSpeedHigh = 6.0
+    public var ballSpeedLow = 0.6          // counts/ms where acceleration starts
+    public var ballAccel = 0.5             // strength
+    public var ballAccelExponent = 1.5     // steepness: 1 = linear, 2 = quadratic
+    public var ballGainMax = 15.0          // cap: one inch ~ 2700 px
     public var ballSpeedSmoothing = 0.35   // share of each new speed sample
     public var ballMomentum = false        // ball stops = page stops
 
@@ -42,9 +47,10 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
         signY = try v(.signY, d.signY)
         signX = try v(.signX, d.signX)
         ballPxPerCount = try v(.ballPxPerCount, d.ballPxPerCount)
-        ballGainMax = try v(.ballGainMax, d.ballGainMax)
         ballSpeedLow = try v(.ballSpeedLow, d.ballSpeedLow)
-        ballSpeedHigh = try v(.ballSpeedHigh, d.ballSpeedHigh)
+        ballAccel = try v(.ballAccel, d.ballAccel)
+        ballAccelExponent = try v(.ballAccelExponent, d.ballAccelExponent)
+        ballGainMax = try v(.ballGainMax, d.ballGainMax)
         ballSpeedSmoothing = try v(.ballSpeedSmoothing, d.ballSpeedSmoothing)
         ballMomentum = try v(.ballMomentum, d.ballMomentum)
     }
@@ -69,9 +75,10 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
         check("signY", \.signY) { $0 == 1 || $0 == -1 }
         check("signX", \.signX) { $0 == 1 || $0 == -1 }
         check("ballPxPerCount", \.ballPxPerCount) { $0 > 0 }
+        check("ballSpeedLow", \.ballSpeedLow) { $0 >= 0 }
+        check("ballAccel", \.ballAccel) { $0 >= 0 }
+        check("ballAccelExponent", \.ballAccelExponent) { $0 >= 1 && $0 <= 3 }
         check("ballGainMax", \.ballGainMax) { $0 >= 1 }
-        check("ballSpeedLow", \.ballSpeedLow) { $0 >= 0 && $0 < ballSpeedHigh }
-        check("ballSpeedHigh", \.ballSpeedHigh) { $0 > ballSpeedLow }
         check("ballSpeedSmoothing", \.ballSpeedSmoothing) { $0 > 0 && $0 <= 1 }
     }
 }

@@ -43,6 +43,12 @@ public final class ScrollEngine {
         return 1 + (top - 1) * t * t * (3 - 2 * t)
     }
 
+    /// 1 up to `low`, then 1 + strength * (speed - low)^exponent, capped at `top`.
+    public static func powerGain(_ speed: Double, low: Double, strength: Double,
+                                 exponent: Double, top: Double) -> Double {
+        min(top, 1 + strength * pow(max(speed - low, 0), exponent))
+    }
+
     private func add(_ dy: Double, _ dx: Double, at t: TimeInterval, ball: Bool) {
         pendY += dy * c.signY
         pendX += dx * c.signX
@@ -68,7 +74,8 @@ public final class ScrollEngine {
         }
         let speed = hypot(Double(y), Double(x)) / max(gapMs, 4)
         ballSpeed += c.ballSpeedSmoothing * (speed - ballSpeed)
-        let g = Self.gain(ballSpeed, low: c.ballSpeedLow, high: c.ballSpeedHigh, top: c.ballGainMax)
+        let g = Self.powerGain(ballSpeed, low: c.ballSpeedLow, strength: c.ballAccel,
+                               exponent: c.ballAccelExponent, top: c.ballGainMax)
         // Ball down -> scroll down, like the wheel.
         add(-Double(y) * c.ballPxPerCount * g, -Double(x) * c.ballPxPerCount * g, at: t, ball: true)
     }

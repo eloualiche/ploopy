@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PloopyCore
 
@@ -30,6 +31,21 @@ private func run(_ e: ScrollEngine, from: Double, to: Double) -> [(Double, [Scro
     #expect(ScrollEngine.gain(2.5, low: 2.5, high: 15, top: 3.5) == 1)
     #expect(ScrollEngine.gain(15, low: 2.5, high: 15, top: 3.5) == 3.5)
     #expect(abs(ScrollEngine.gain(8.75, low: 2.5, high: 15, top: 3.5) - 2.25) < 1e-9)
+}
+
+// Ball: power curve, 1 + ballAccel * (speed - ballSpeedLow)^ballAccelExponent, capped.
+@Test func ballPowerCurve() {
+    let c = ScrollConfig()
+    func g(_ s: Double) -> Double {
+        ScrollEngine.powerGain(s, low: c.ballSpeedLow, strength: c.ballAccel,
+                               exponent: c.ballAccelExponent, top: c.ballGainMax)
+    }
+    #expect(g(0.3) == 1)
+    #expect(g(0.6) == 1)
+    #expect(abs(g(3.0) - (1 + 0.5 * pow(2.4, 1.5))) < 1e-9)  // ~2.86x
+    #expect(g(6.0) > g(3.0))
+    #expect(g(10.0) > g(6.0))                               // no plateau before the cap
+    #expect(g(100) == 15)
 }
 
 @Test func wheelBeganThenChanged() {
@@ -66,7 +82,8 @@ private func fastBall(_ e: ScrollEngine) -> [[ScrollEvent]] {
 @Test func ballStopsDead() {
     let e = ScrollEngine(ScrollConfig())
     let first = fastBall(e)
-    #expect(first.allSatisfy { $0.count == 1 && abs($0[0].dy + 360) < 0.005 })
+    // 400 counts in 8 ms is far past the cap: 400 * 0.15 * 15.
+    #expect(first.allSatisfy { $0.count == 1 && abs($0[0].dy + 900) < 0.005 })
     let after = run(e, from: 1.044, to: 2.0)
     #expect(after.count == 1)
     #expect(same(after[0].1, [ev(0, 0, 4, 0)]))
@@ -79,7 +96,7 @@ private func fastBall(_ e: ScrollEngine) -> [[ScrollEvent]] {
     let e = ScrollEngine(c)
     _ = fastBall(e)
     let after = run(e, from: 1.044, to: 3.0)
-    #expect(same(after[0].1, [ev(0, 0, 4, 0), ev(-139.5, 0, 0, 1)]))
+    #expect(same(after[0].1, [ev(0, 0, 4, 0), ev(-348.75, 0, 0, 1)]))
 }
 
 @Test func ballPauseResetsSpeed() {
