@@ -52,14 +52,14 @@ Wheels (speeds in sensor units per ms; 5760 units = one turn):
 |---|---|---|---|
 | `pxPerUnit` | 0.08 | (0, 10] | slow rolling: one turn ~ 460 px |
 | `gainMax` | 3.5 | [1, 50] | fast spins scroll up to this many times further |
-| `speedLow` | 2.5 | ≥ 0, < `speedHigh` | below this, gain 1 |
-| `speedHigh` | 15 | > `speedLow`, ≤ 1000 | at/above this, full gain (S-curve between) |
+| `speedLow` | 2.5 | [0, 1000), < `speedHigh` | below this, gain 1 (if not below `speedHigh`, both reset) |
+| `speedHigh` | 15 | (0, 1000] | at/above this, full gain (S-curve between) |
 | `releaseS` | 0.05 | (0, 1] | no motion this long = fingers off |
 | `leftWheelMomentum` | false | | left wheel (vertical) glides after a fast roll |
 | `rightWheelMomentum` | true | | right wheel (horizontal) glides after a fast roll |
 | `momentumShare` | 0.4 | (0, 1] | share of the release speed that glides |
 | `momentumMinSpeed` | 6 | [0.5, 1000] | px per 8 ms frame: only faster rolls glide |
-| `momentumDecay` | 0.92 | [0, 1) | per 8 ms frame (~0.3 s glide) |
+| `momentumDecay` | 0.92 | [0, 0.98] | per 8 ms frame (~0.3 s glide); a glide never lasts over 3 s |
 | `signY`, `signX` | 1 | ±1 | flip a direction |
 
 Ball, while Top Right Right is held (speeds in counts per ms; 1200 counts = one
