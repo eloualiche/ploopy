@@ -19,7 +19,12 @@ case ["left"], ["right"]:
     Thread.sleep(forTimeInterval: 0.9)
     print("space \(before) -> \(SpaceSwitcher.activeSpace())")
 case ["run"]:
-    usage()  // Task 5
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    var config = AgentConfig.load(from: home.appendingPathComponent(".config/ploopy/ploopy.json"), log: log)
+    if let app = ProcessInfo.processInfo.environment["PLOOPY_LEDS_ONLY_APP"], !app.isEmpty {
+        config.onlyApp = app
+    }
+    Agent(config: config).start()
 default:
     usage()
 }
