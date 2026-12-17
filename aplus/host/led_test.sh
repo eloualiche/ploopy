@@ -22,14 +22,17 @@ printf "\033]7501;state=clear\033\\"; sleep 3
 
 cleanup() {
     rex kill ledtest >/dev/null 2>&1 || true
-    [[ -n "${helper_pid:-}" ]] && kill "$helper_pid" 2>/dev/null || true
+    if [[ -n "${helper_pid:-}" ]]; then
+        kill "$helper_pid" 2>/dev/null || true
+        wait "$helper_pid" 2>/dev/null || true  # gone before launchd's job comes back
+    fi
     launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || true
 }
 trap cleanup EXIT
 
 launchctl bootout "$AGENT" 2>/dev/null || true
 rex kill ledtest >/dev/null 2>&1 || true
-PLOOPY_LEDS_ONLY_APP=ledtest PLOOPY_LEDS_LOCAL_ONLY=1 uv run -q --script "$HERE/rex_leds.py" >"${LEDTEST_LOG:-/dev/null}" 2>&1 &
+PLOOPY_LEDS_ONLY_APP=ledtest "$HOME/.local/libexec/ploopy-agent" run >"${LEDTEST_LOG:-/dev/null}" 2>&1 &
 helper_pid=$!
 sleep 4
 rex new ledtest --shell=none -- /bin/sh -c "$inner" >/dev/null

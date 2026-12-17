@@ -11,6 +11,8 @@ final class Agent: @unchecked Sendable {
     private let config: AgentConfig
     private let engine: ScrollEngine
     private var hid: HIDLink!
+    private var board: StatusBoard!
+    private var rexMonitor: RexMonitor!
     private var frameTimer: DispatchSourceTimer?
     private var timers: [DispatchSourceProtocol] = []
     private var wakeObserver: NSObjectProtocol?
@@ -48,6 +50,10 @@ final class Agent: @unchecked Sendable {
         }, onReport: { [unowned self] in handle($0) })
         hid.start()
 
+        board = StatusBoard(onlyApp: config.onlyApp)
+        rexMonitor = RexMonitor(queue: queue, board: board, onChange: { [unowned self] in recompute() })
+        rexMonitor.start()
+
         let housekeeping = DispatchSource.makeTimerSource(queue: queue)
         housekeeping.schedule(deadline: .now() + 1, repeating: 1)
         housekeeping.setEventHandler { [unowned self] in housekeep() }
@@ -71,6 +77,12 @@ final class Agent: @unchecked Sendable {
             source.resume()
             timers.append(source)
         }
+    }
+
+    /// Overall Rex status -> LEDs. Also run every 5 s so done/error expire
+    /// without any new event.
+    private func recompute() {
+        setStatus(board.overall(now: Date()))
     }
 
     func setStatus(_ s: Status) {
@@ -98,6 +110,7 @@ final class Agent: @unchecked Sendable {
     private func housekeep() {
         tick += 1
         SpaceSwitcher.reapFinished()
+        if tick % 5 == 0 { recompute() }
         if tick % 10 == 0 {
             let p = EventPoster.canPost()
             if p != canPost {
@@ -146,6 +159,7 @@ final class Agent: @unchecked Sendable {
     /// SIGTERM/SIGINT: hand the wheels back to the firmware at once
     /// (smooth = 0) instead of after its 90 s timeout.
     private func shutDown() {
+        rexMonitor.stopAll()
         if hid.connected { _ = hid.send(statusReport(status, smooth: false)) }
         log("stopping")
         exit(0)
