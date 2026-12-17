@@ -6,6 +6,7 @@ import PloopyCore
 /// status to the LEDs. Everything runs on `queue`.
 final class Agent: @unchecked Sendable {
     static let heartbeatS = 30.0  // the firmware drops to idle after 90 s of silence
+    static let handoffS = 1.0     // shutdown: longest wait to hand the wheels back
 
     let queue = DispatchQueue(label: "agent")
     private let config: AgentConfig
@@ -18,6 +19,7 @@ final class Agent: @unchecked Sendable {
     private var wakeObserver: NSObjectProtocol?
     private var tick = 0
     private var probing = false
+    private var probeNoted = false  // "granted but not restarting" logged once
 
     private var status = Status.idle
     private var canPost = false
@@ -41,6 +43,7 @@ final class Agent: @unchecked Sendable {
 
     private func setUp() {
         canPost = EventPoster.canPost()
+        if canPost { RestartGuard.shared.clear() }
         if !canPost {
             log("ploopy-agent: no permission to post events yet; asking (smooth scrolling and desktop switching off until granted)")
             EventPoster.requestAccess()
@@ -165,20 +168,42 @@ final class Agent: @unchecked Sendable {
         t.resume()
     }
 
+    /// True for a probe (`ploopy-agent check`) that exited cleanly and saw
+    /// the posting permission.
+    static func probeSaysGranted(_ out: (status: Int32, data: Data)?) -> Bool {
+        guard let out, out.status == 0 else { return false }
+        return String(decoding: out.data, as: UTF8.self).contains("post-event access: yes")
+    }
+
     /// macOS caches the posting permission per process: a grant made while
     /// we run stays invisible to us. A fresh process of the same binary sees
     /// it; when one does, exit and let launchd (KeepAlive) start us again.
+    /// Only under launchd (a hand-started agent would just stop), and at most
+    /// once per RestartGuard cooldown, so a restart that does not help cannot
+    /// loop.
     private func probeFreshProcess() {
         guard !probing, let me = Bundle.main.executablePath else { return }
         probing = true
         DispatchQueue.global().async { [self] in
-            let out = runCapturing(me, ["check"], timeout: 5)
-            let granted = out.map { String(decoding: $0.data, as: UTF8.self).contains("post-event access: yes") } ?? false
+            let granted = Self.probeSaysGranted(runCapturing(me, ["check"], timeout: 5))
             queue.async { [self] in
                 probing = false
-                if granted && !canPost {
+                guard granted, !canPost else { return }
+                let restarts = RestartGuard.shared
+                if getppid() != 1 {
+                    if !probeNoted {
+                        log("post-event access granted (seen by a fresh process); restart ploopy-agent to use it")
+                    }
+                    probeNoted = true
+                } else if restarts.allowed(now: Date()) {
+                    restarts.record(now: Date())
                     log("post-event access granted (seen by a fresh process); restarting to use it")
                     shutDown()
+                } else {
+                    if !probeNoted {
+                        log("post-event access granted (seen by a fresh process), but the last restart did not pick it up; next try in up to \(Int(restarts.cooldown / 60)) min")
+                    }
+                    probeNoted = true
                 }
             }
         }
@@ -186,12 +211,21 @@ final class Agent: @unchecked Sendable {
 
     /// SIGTERM/SIGINT: first hand the wheels back to the firmware
     /// (smooth = 0) so they work at once instead of after its 90 s timeout;
-    /// then stop the Rex children (bounded, about a second).
+    /// then stop the Rex children. Each step has a fixed budget (about 1 s
+    /// and 1.5 s), so a stuck A+ or child cannot hold up the exit.
     private func shutDown() {
         if hid.connected {
-            for _ in 0..<3 {
-                if hid.sendNow(statusReport(status, smooth: false)) { break }
-                usleep(50_000)
+            let deadline = Date() + Self.handoffS
+            handoff: while case let left = deadline.timeIntervalSinceNow, left > 0 {
+                switch hid.sendNow(statusReport(status, smooth: false), timeout: left) {
+                case true?:
+                    break handoff
+                case nil:
+                    log("A+ not answering; its wheels return to the firmware after its timeout")
+                    break handoff
+                case false?:
+                    usleep(50_000)
+                }
             }
         }
         rexMonitor.stopAll()

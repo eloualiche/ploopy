@@ -61,9 +61,11 @@ func reap(_ pid: pid_t) -> Int32? {
     return waitpid(pid, &status, WNOHANG) == pid ? status : nil
 }
 
-private func waitBlocking(_ pid: pid_t) {
+@discardableResult
+private func waitBlocking(_ pid: pid_t) -> Int32 {
     var status: Int32 = 0
     while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+    return status
 }
 
 /// Reaps `pid` if it exits before `deadline`: its wait status, or nil if it
@@ -79,13 +81,39 @@ func waitExit(_ pid: pid_t, until deadline: Date) -> Int32? {
     }
 }
 
-/// SIGTERM, up to `grace` seconds to exit, then SIGKILL. Always reaps.
-func terminate(_ pid: pid_t, grace: TimeInterval) {
+/// SIGTERM, up to `grace` seconds to exit, then SIGKILL. Always reaps;
+/// returns the raw wait status.
+@discardableResult
+func terminate(_ pid: pid_t, grace: TimeInterval) -> Int32 {
     kill(pid, SIGTERM)
-    if waitExit(pid, until: Date() + grace) == nil {
-        kill(pid, SIGKILL)
-        waitBlocking(pid)
+    if let status = waitExit(pid, until: Date() + grace) { return status }
+    kill(pid, SIGKILL)
+    return waitBlocking(pid)
+}
+
+/// A value behind a lock, for results handed between threads.
+final class Locked<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: T
+    init(_ value: T) { _value = value }
+    var value: T {
+        get { lock.withLock { _value } }
+        set { lock.withLock { _value = newValue } }
     }
+    func update<R>(_ body: (inout T) -> R) -> R { lock.withLock { body(&_value) } }
+}
+
+/// Runs `work` on `queue` and waits at most `timeout` for it (work already
+/// queued there counts against it): its result, or nil if it has not finished
+/// by then. Unfinished work still runs later; its result is dropped.
+func runBounded<T>(on queue: DispatchQueue, timeout: TimeInterval, _ work: @escaping @Sendable () -> T) -> T? {
+    let result = Locked<T?>(nil)
+    let done = DispatchSemaphore(value: 0)
+    queue.async {
+        result.value = work()
+        done.signal()
+    }
+    return done.wait(timeout: .now() + timeout) == .success ? result.value : nil
 }
 
 /// Runs a child with stdout captured and blocks until it exits. One deadline

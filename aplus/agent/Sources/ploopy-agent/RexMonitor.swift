@@ -16,17 +16,28 @@ final class RexMonitor: @unchecked Sendable {
     static let offlineRetryS = 30.0
     static let offlineAfter = 3
     static let callTimeoutS = 30.0
+    static let bulkSlots = 3        // block reads and listings at a time
+    static let maxQueuedBulk = 64   // beyond this, new reads are dropped (the next resync retries)
+
+    enum CallKind { case poll, bulk }
 
     private let queue: DispatchQueue
-    /// One-shot `rex` calls block a thread each; at most four at a time.
-    private let calls: OperationQueue = {
-        let q = OperationQueue()
-        q.maxConcurrentOperationCount = 4
-        return q
-    }()
+    /// One-shot `rex` calls block a thread each. The session poll has its own
+    /// lane, so hung block reads cannot delay it; bulk calls share three.
+    private let pollCalls = RexMonitor.lane(1)
+    private let bulkCalls = RexMonitor.lane(bulkSlots)
+    private let bulkQueued = Locked(0)
+    private let callTimeout: TimeInterval
+    private let finder: @Sendable () -> String?
     private let board: StatusBoard
     private let onChange: () -> Void
     private var rex: String?  // looked up again while missing (Rex installed later)
+
+    private static func lane(_ width: Int) -> OperationQueue {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = width
+        return q
+    }
 
     private var streams: [String: pid_t] = [:]  // session id -> `rex events` pid
     private var splitters: [String: LineSplitter] = [:]
@@ -34,15 +45,19 @@ final class RexMonitor: @unchecked Sendable {
     /// the readability handler does not retain it.
     private var pipes: [String: FileHandle] = [:]
     private var readsInFlight: Set<String> = []  // blocks being read now
-    private var failures = 0
-    private var online: Bool?
+    private(set) var failures = 0
+    private(set) var online: Bool?
     private var lastResync = -Double.infinity
 
-    init(queue: DispatchQueue, board: StatusBoard, onChange: @escaping () -> Void) {
+    init(queue: DispatchQueue, board: StatusBoard, onChange: @escaping () -> Void,
+         findRex: @escaping @Sendable () -> String? = { RexMonitor.findRex() },
+         callTimeout: TimeInterval = RexMonitor.callTimeoutS) {
         self.queue = queue
         self.board = board
         self.onChange = onChange
-        rex = Self.findRex()
+        finder = findRex
+        self.callTimeout = callTimeout
+        rex = findRex()
     }
 
     static let defaultFallback = FileManager.default.homeDirectoryForCurrentUser.path
@@ -64,24 +79,25 @@ final class RexMonitor: @unchecked Sendable {
     /// Before each poll: find rex if it was missing or has gone away.
     private func refreshRex() {
         if let rex, access(rex, X_OK) == 0 { return }
-        let found = Self.findRex()
+        let found = finder()
         if found != rex {
             log(found.map { "rex found at \($0)" } ?? "rex not found; LEDs stay idle until it is installed")
         }
         rex = found
     }
 
-    /// Stops every event stream within about a second (SIGTERM, then
-    /// SIGKILL). Blocks the agent queue; for shutdown only.
+    /// Stops every event stream within 1.5 s in all: SIGTERM, one shared
+    /// second to exit, then SIGKILL for the rest and half a second to reap
+    /// them. Blocks the agent queue; for shutdown only.
     func stopAll() {
         let pids = Array(streams.values)
         for sid in Array(streams.keys) { detach(sid) }
         for pid in pids { kill(pid, SIGTERM) }
-        let deadline = Date() + 1
-        for pid in pids where waitExit(pid, until: deadline) == nil {
-            kill(pid, SIGKILL)
-            _ = waitExit(pid, until: Date() + 1)
-        }
+        let termDeadline = Date() + 1
+        let stubborn = pids.filter { waitExit($0, until: termDeadline) == nil }
+        for pid in stubborn { kill(pid, SIGKILL) }
+        let killDeadline = Date() + 0.5
+        for pid in stubborn { _ = waitExit(pid, until: killDeadline) }
     }
 
     /// Forgets a stream: no more reads, bookkeeping dropped. The pipe closes
@@ -110,15 +126,36 @@ final class RexMonitor: @unchecked Sendable {
     }
 
     /// Runs `rex --autostart=false ARGS` and hands its stdout to `done` on the
-    /// agent queue, or nil if it failed, exited non-zero, or timed out.
-    private func call(_ args: [String], _ done: @escaping @Sendable (Data?) -> Void) {
+    /// agent queue, or nil if it failed, exited non-zero, or timed out. A call
+    /// still waiting for a slot after the timeout is dropped (nil) unrun, and
+    /// bulk calls beyond maxQueuedBulk are dropped at once.
+    func call(_ args: [String], _ kind: CallKind = .bulk, _ done: @escaping @Sendable (Data?) -> Void) {
+        let queue = self.queue
         guard let rex else {
             queue.async { done(nil) }
             return
         }
-        let queue = self.queue
-        calls.addOperation {
-            let result = runCapturing(rex, ["--autostart=false"] + args, timeout: Self.callTimeoutS)
+        if kind == .bulk {
+            let admitted = bulkQueued.update { n -> Bool in
+                guard n < Self.maxQueuedBulk else { return false }
+                n += 1
+                return true
+            }
+            guard admitted else {
+                queue.async { done(nil) }
+                return
+            }
+        }
+        let timeout = callTimeout
+        let queued = Self.now()
+        let counter = kind == .bulk ? bulkQueued : nil
+        (kind == .poll ? pollCalls : bulkCalls).addOperation {
+            defer { counter?.update { $0 -= 1 } }
+            guard Self.now() - queued <= timeout else {
+                queue.async { done(nil) }
+                return
+            }
+            let result = runCapturing(rex, ["--autostart=false"] + args, timeout: timeout)
             let ok = result.map { $0.status & 0x7f == 0 && ($0.status >> 8) & 0xff == 0 } ?? false
             let data = ok ? result?.data : nil
             queue.async { done(data) }
@@ -127,9 +164,9 @@ final class RexMonitor: @unchecked Sendable {
 
     // MARK: polling
 
-    private func poll() {
+    func poll() {
         refreshRex()
-        call(["ls", "--json"]) { [self] data in
+        call(["ls", "--json"], .poll) { [self] data in
             guard let data, let sessions = parseSessions(data) else {
                 failed("rex ls failed")
                 return

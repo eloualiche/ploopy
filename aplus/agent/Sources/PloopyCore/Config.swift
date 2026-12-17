@@ -69,12 +69,17 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
         // Upper bounds keep a typo (1e308) from overflowing to an endless glide.
         check("pxPerUnit", \.pxPerUnit) { $0 > 0 && $0 <= 10 }
         check("gainMax", \.gainMax) { $0 >= 1 && $0 <= 50 }
-        check("speedLow", \.speedLow) { $0 >= 0 && $0 < speedHigh }
-        check("speedHigh", \.speedHigh) { $0 > speedLow && $0 <= 1000 }
+        check("speedLow", \.speedLow) { $0 >= 0 && $0 < 1000 }
+        check("speedHigh", \.speedHigh) { $0 > 0 && $0 <= 1000 }
+        if speedLow >= speedHigh {
+            log("config: speedLow=\(speedLow), speedHigh=\(speedHigh) out of range (speedLow must be below speedHigh), using \(d.speedLow) and \(d.speedHigh)")
+            speedLow = d.speedLow
+            speedHigh = d.speedHigh
+        }
         check("releaseS", \.releaseS) { $0 > 0 && $0 <= 1 }
         check("momentumShare", \.momentumShare) { $0 > 0 && $0 <= 1 }
         check("momentumMinSpeed", \.momentumMinSpeed) { $0 >= 0.5 && $0 <= 1000 }
-        check("momentumDecay", \.momentumDecay) { $0 >= 0 && $0 < 1 }
+        check("momentumDecay", \.momentumDecay) { $0 >= 0 && $0 <= 0.98 }  // 0.98: a ~2 s glide
         check("signY", \.signY) { $0 == 1 || $0 == -1 }
         check("signX", \.signX) { $0 == 1 || $0 == -1 }
         check("ballPxPerCount", \.ballPxPerCount) { $0 > 0 && $0 <= 10 }

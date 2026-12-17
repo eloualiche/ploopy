@@ -51,6 +51,9 @@ public final class ScrollEngine {
 
     /// Most pixels one report may add: keeps every value finite whatever the config.
     static let maxPx = 100_000.0
+    /// Longest glide, whatever momentumDecay says.
+    public static let maxGlideS = 3.0
+    private var glideStart = 0.0
 
     private static func bounded(_ v: Double) -> Double {
         v.isFinite ? min(max(v, -maxPx), maxPx) : 0
@@ -114,6 +117,7 @@ public final class ScrollEngine {
                     mx = gx * c.momentumShare
                     out.append(ScrollEvent(dy: my, dx: mx, phase: 0, momentum: 1))
                     state = .momentum
+                    glideStart = t
                 } else {
                     state = .idle
                 }
@@ -123,7 +127,7 @@ public final class ScrollEngine {
         } else if state == .momentum {
             my *= c.momentumDecay
             mx *= c.momentumDecay
-            if hypot(my, mx) < 0.5 {
+            if hypot(my, mx) < 0.5 || t - glideStart >= Self.maxGlideS {
                 out.append(ScrollEvent(dy: 0, dx: 0, phase: 0, momentum: 3))
                 state = .idle
             } else {

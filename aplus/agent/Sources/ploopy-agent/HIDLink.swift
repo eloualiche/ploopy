@@ -111,10 +111,12 @@ final class HIDLink: @unchecked Sendable {
         }
     }
 
-    /// Synchronous send, for shutdown only (waits for any write in flight).
-    func sendNow(_ bytes: [UInt8]) -> Bool {
+    /// Synchronous send, for shutdown only. Waits at most `timeout`, a write
+    /// still in flight included: false if not sent, nil if the writer did not
+    /// get to it in time (a stuck device).
+    func sendNow(_ bytes: [UInt8], timeout: TimeInterval) -> Bool? {
         guard let device else { return false }
-        return writer.sync { write(device, bytes) }
+        return runBounded(on: writer, timeout: timeout) { [self] in write(device, bytes) }
     }
 
     /// The manager can report a device as matched even when opening it failed

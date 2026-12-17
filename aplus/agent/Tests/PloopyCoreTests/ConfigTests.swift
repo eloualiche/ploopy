@@ -72,6 +72,35 @@ private func write(_ text: String) -> URL {
     #expect(logged.count == 4)
 }
 
+@Test func wheelMomentumSwitchesDecode() {
+    let c = AgentConfig.load(from: write(#"{"scroll":{"leftWheelMomentum":true,"rightWheelMomentum":false}}"#)) { _ in }
+    #expect(c.scroll.leftWheelMomentum)
+    #expect(!c.scroll.rightWheelMomentum)
+}
+
+// Review 2 #6: a decay this close to 1 glided for weeks.
+@Test func decayNearOneFallsBack() {
+    var logged: [String] = []
+    let c = AgentConfig.load(from: write(#"{"scroll":{"momentumDecay":0.99999999}}"#)) { logged.append($0) }
+    #expect(c.scroll.momentumDecay == 0.92)
+    #expect(logged.count == 1)
+    let ok = AgentConfig.load(from: write(#"{"scroll":{"momentumDecay":0.98}}"#)) { _ in }
+    #expect(ok.scroll.momentumDecay == 0.98)
+}
+
+// Review 2 #12: the wheel speed thresholds are checked as a pair.
+@Test func speedThresholdsResetTogether() {
+    for json in [#"{"scroll":{"speedLow":20,"speedHigh":1001}}"#,
+                 #"{"scroll":{"speedLow":15}}"#,
+                 #"{"scroll":{"speedHigh":2}}"#] {
+        var logged: [String] = []
+        let c = AgentConfig.load(from: write(json)) { logged.append($0) }
+        #expect(c.scroll.speedLow == 2.5, "\(json)")
+        #expect(c.scroll.speedHigh == 15, "\(json)")
+        #expect(!logged.isEmpty, "\(json)")
+    }
+}
+
 @Test func onlyAppDecodes() {
     let c = AgentConfig.load(from: write(#"{"onlyApp":"ledtest"}"#)) { _ in }
     #expect(c.onlyApp == "ledtest")

@@ -146,23 +146,49 @@ private func fastBall(_ e: ScrollEngine) -> [[ScrollEvent]] {
     #expect(same(frames[0].1, [ev(0, 0, 4, 0), ev(0, -56, 0, 1)]))
 }
 
-// Codex #14: absurd (unvalidated) gains must not make an endless glide or post inf/nan.
-@Test func extremeGainCannotGlideForever() {
+// Codex #14 / review 2 #15: a huge but finite gain scrolls far, yet every
+// value stays finite and within the per-report cap, and the glide ends.
+@Test func hugeGainStaysBounded() {
     var c = ScrollConfig()
-    c.pxPerUnit = 1e308
+    c.pxPerUnit = 1e10
     let e = ScrollEngine(c)
     e.feedWheel(v: 0, h: 30000, at: 1.0)
     var events: [ScrollEvent] = []
     var t = 1.008
-    for _ in 0..<2000 { events += e.step(at: t); t += 0.008 }
+    for _ in 0..<1000 { events += e.step(at: t); t += 0.008 }
     #expect(e.isIdle)
-    #expect(events.allSatisfy { $0.dy.isFinite && $0.dx.isFinite })
+    #expect(events.contains { abs($0.dx) > 1000 })
+    #expect(events.allSatisfy { $0.dy.isFinite && $0.dx.isFinite && abs($0.dx) <= ScrollEngine.maxPx })
 }
 
+// Review 2 #6: even a decay of 0.99999999 (not validated here) stops gliding.
+@Test func momentumHasMaxDuration() {
+    var c = ScrollConfig()
+    c.momentumDecay = 0.99999999
+    let e = ScrollEngine(c)
+    e.feedWheel(v: 0, h: 1000, at: 1.0)
+    _ = e.step(at: 1.008)
+    let frames = run(e, from: 1.016, to: 1.06 + ScrollEngine.maxGlideS + 0.1)
+    #expect(e.isIdle)
+    #expect(frames.last?.1.last?.momentum == 3)
+}
+
+@Test func rightWheelMomentumOptOut() {
+    var c = ScrollConfig()
+    c.rightWheelMomentum = false
+    let e = ScrollEngine(c)
+    e.feedWheel(v: 0, h: 1000, at: 1.0)
+    _ = e.step(at: 1.008)
+    let after = run(e, from: 1.016, to: 2.0)
+    #expect(after.count == 1)
+    #expect(same(after[0].1, [ev(0, 0, 4, 0)]))
+}
+
+// The right wheel can glide; a slow roll stays under momentumMinSpeed.
 @Test func slowWheelNoGlide() {
     let e = ScrollEngine(ScrollConfig())
-    e.feedWheel(v: 10, h: 0, at: 1.0)
-    #expect(same(e.step(at: 1.008), [ev(-0.8, 0, 1, 0)]))
+    e.feedWheel(v: 0, h: 10, at: 1.0)
+    #expect(same(e.step(at: 1.008), [ev(0, -0.8, 1, 0)]))
     let after = run(e, from: 1.016, to: 2.0)
     #expect(after.count == 1)
     #expect(same(after[0].1, [ev(0, 0, 4, 0)]))
