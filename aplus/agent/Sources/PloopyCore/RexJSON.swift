@@ -61,9 +61,17 @@ public func parseEventLine(_ line: String) -> RexEvent? {
     switch p["name"] as? String {
     case "program_status_changed":
         var record: StatusRecord?
-        if let r = inner["record"], !(r is NSNull),
-           let data = try? JSONSerialization.data(withJSONObject: r) {
-            record = try? JSONDecoder().decode(StatusRecord.self, from: data)
+        switch inner["record"] {
+        case nil, is NSNull:
+            break
+        case let r as [String: Any]:
+            // Only an object may be re-serialized: anything else makes
+            // JSONSerialization raise an Objective-C exception (a crash).
+            if let data = try? JSONSerialization.data(withJSONObject: r) {
+                record = try? JSONDecoder().decode(StatusRecord.self, from: data)
+            }
+        default:
+            return nil  // malformed: ignore the line
         }
         return .statusChanged(block: block, id: inner["id"] as? String ?? "", record: record)
     case "program_status_removed":

@@ -69,3 +69,12 @@ private func record(_ json: String) throws -> StatusRecord {
     #expect(s.feed(Data("c\nd\ne\n".utf8)) == ["bc", "d", "e"])
     #expect(s.feed(Data()) == [])
 }
+
+// Codex review #10: a non-object record made JSONSerialization raise an
+// Objective-C exception (uncatchable), crashing the agent.
+@Test func parseIgnoresScalarRecord() {
+    for record in [#""unexpected""#, "5", "true", "[1,2]"] {
+        let line = #"{"payload":{"event":{"type":"block_event","payload":{"block_id":"b1","name":"program_status_changed","payload":{"id":"r1","record":"# + record + "}}}}}"
+        #expect(parseEventLine(line) == nil)
+    }
+}
