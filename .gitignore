@@ -1,0 +1,8 @@
+.DS_Store
+__pycache__/
+*.bak-*
+*.uf2
+# Built helper binaries
+aplus/host/ploopy-agent
+aplus/agent/.build/
+aplus/agent/bin/

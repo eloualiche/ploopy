@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ploopy A+ Reference</title>
+<style>
+  @page { size: 11in 8.5in; margin: 0; }
+  :root {
+    --ink: #1d2433;
+    --muted: #6b7385;
+    --line: #d9dde6;
+    --paper: #fbfaf7;
+    --shell: #eef0f4;
+    --base: #2f6fde;
+    --nav: #e0a100;
+    --nav-bg: #fff4d1;
+    --set: #d64545;
+    --set-bg: #fde4e4;
+    --lock: #3a9d5d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 11in; height: 8.5in; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font: 10.5pt/1.35 -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    padding: 0.42in 0.5in;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    gap: 0.22in;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid var(--ink); padding-bottom: 6px; }
+  h1 { font-size: 22pt; letter-spacing: -0.02em; }
+  h1 span { color: var(--muted); font-weight: 500; }
+  .legend { display: flex; gap: 14px; font-size: 9.5pt; color: var(--muted); }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  main { display: grid; grid-template-columns: 6.25in 1fr; gap: 0.3in; min-height: 0; }
+
+  /* ---------- device ---------- */
+  .device {
+    background: var(--shell);
+    border-radius: 46px 46px 60px 60px;
+    padding: 18px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    grid-template-rows: auto auto auto;
+    gap: 12px;
+    align-content: space-between;
+    padding: 22px 18px 26px;
+  }
+  .btn {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 8px 10px 9px;
+    display: flex; flex-direction: column; gap: 4px;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.04);
+  }
+  .pos { font-size: 7pt; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .main { font-size: 13pt; font-weight: 700; color: var(--base); line-height: 1.15; }
+  .main small { display: block; font-size: 8.5pt; font-weight: 500; color: var(--muted); }
+  .chip { font-size: 9pt; border-radius: 7px; padding: 3px 7px; line-height: 1.25; }
+  .chip.nav { background: var(--nav-bg); border-left: 3px solid var(--nav); }
+  .chip.set { background: var(--set-bg); border-left: 3px solid var(--set); }
+  .chip kbd, .panel kbd {
+    font: 600 8pt ui-monospace, "SF Mono", Menlo, monospace;
+    background: rgba(0,0,0,0.06); border-radius: 4px; padding: 0 4px;
+  }
+  .tall { min-height: 1.55in; }
+  .top-mid { min-height: 1.3in; }
+  .row2 { grid-column: span 1; }
+  .ballcell { grid-column: span 2; display: flex; align-items: center; justify-content: center; }
+  .ball {
+    width: 1.9in; height: 1.9in; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ff8a8a, #c62f2f 60%, #8e1b1b);
+    box-shadow: inset -8px -10px 18px rgba(0,0,0,0.25), 0 3px 8px rgba(0,0,0,0.15);
+  }
+  .key-br { border: 2px solid var(--nav); }
+  .key-br .main { color: var(--ink); }
+  .wheels { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 0.45in; }
+  .wheel { flex-direction: row; gap: 10px; align-items: stretch; }
+  .wheel .glyph {
+    flex: 0 0 22px; border-radius: 11px;
+    background: repeating-linear-gradient(180deg, #c9ced8 0 3px, #e4e7ed 3px 7px);
+    border: 1px solid var(--line);
+  }
+  .wheel .txt { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .sub { font-size: 7.5pt; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 2px; }
+
+  /* ---------- side panels ---------- */
+  aside { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .panel { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: #fff; }
+  .panel h2 { font-size: 10.5pt; margin-bottom: 6px; display: flex; align-items: center; gap: 7px; }
+  .panel h2 i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .panel p, .panel li { font-size: 9pt; color: var(--ink); }
+  .panel ul { list-style: none; display: grid; gap: 3px; }
+  .panel li { display: grid; grid-template-columns: 1.05in 1fr; gap: 6px; }
+  .panel li span:first-child { color: var(--muted); }
+  .nav-panel { background: var(--nav-bg); border-color: #f0dc9c; }
+  .set-panel { background: var(--set-bg); border-color: #f3c3c3; }
+  .leds { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 10px; font-size: 9pt; }
+  .leds b { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .foot { font-size: 8pt; color: var(--muted); margin-top: auto; line-height: 1.4; }
+  .foot code { font: 7.5pt ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ploopy A+ <span>quick reference</span></h1>
+  <div class="legend">
+    <span><b style="background:var(--base)"></b>tap / normal</span>
+    <span><b style="background:var(--nav)"></b>while holding Top Right Right (NAV)</span>
+    <span><b style="background:var(--set)"></b>Settings</span>
+  </div>
+</header>
+
+<main>
+  <section class="device">
+    <!-- top row -->
+    <div class="btn tall">
+      <div class="pos">Top left left</div>
+      <div class="main">Left click<small>same as Bottom left</small></div>
+    </div>
+    <div class="btn top-mid">
+      <div class="pos">Top left</div>
+      <div class="main">Back<small>double click: reopen closed tab</small></div>
+      <div class="chip nav">◀ Previous desktop</div>
+    </div>
+    <div class="btn top-mid">
+      <div class="pos">Top right</div>
+      <div class="main">Forward<small>double click: copy</small></div>
+      <div class="chip nav">Next desktop ▶</div>
+    </div>
+    <div class="btn tall key-br">
+      <div class="pos">Top right right</div>
+      <div class="main">Hold = NAV<small>+ roll ball = smooth 2-D scroll<br>tap: previous app <kbd>⌘⇥</kbd><br>double tap: Mission Control</small></div>
+      <div class="chip nav">Hold it, then use any yellow action</div>
+    </div>
+
+    <!-- middle row -->
+    <div class="btn row2">
+      <div class="pos">Bottom left</div>
+      <div class="main">Left click<small>instant, no delay</small></div>
+      <div class="chip nav">Drag lock on/off<br><span style="color:var(--muted)">click again to release</span></div>
+    </div>
+    <div class="ballcell"><div class="ball"></div></div>
+    <div class="btn row2">
+      <div class="pos">Bottom right</div>
+      <div class="main">Right click</div>
+      <div class="chip nav">Next Rex pane <kbd>⌘]</kbd></div>
+    </div>
+
+    <!-- wheels -->
+    <div class="wheels">
+      <div class="btn wheel">
+        <div class="glyph"></div>
+        <div class="txt">
+          <div class="pos">Left wheel</div>
+          <div class="main">Scroll ↕</div>
+          <div class="chip nav">Prev / next tab <kbd>⇧⌘[</kbd> <kbd>⇧⌘]</kbd></div>
+          <div class="sub">Click</div>
+          <div class="main" style="font-size:11pt">Middle click<small>open link in tab · close tab</small></div>
+          <div class="chip nav">Reset zoom <kbd>⌘0</kbd></div>
+        </div>
+      </div>
+      <div class="btn wheel">
+        <div class="glyph"></div>
+        <div class="txt">
+          <div class="pos">Right wheel</div>
+          <div class="main">Scroll ↔</div>
+          <div class="chip nav">Zoom in / out <kbd>⌘=</kbd> <kbd>⌘-</kbd></div>
+          <div class="sub">Click</div>
+          <div class="main" style="font-size:11pt">Last tab <small><kbd>⌃⇥</kbd> Rex: alternate · browser: next</small></div>
+          <div class="chip nav">Enter Settings</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel nav-panel">
+      <h2><i style="background:var(--nav)"></i>NAV: hold Top Right Right</h2>
+      <ul>
+        <li><span>Roll left wheel</span><span>Previous / next tab</span></li>
+        <li><span>Roll right wheel</span><span>Zoom</span></li>
+        <li><span>Roll ball</span><span>Smooth scroll ↕ ↔</span></li>
+        <li><span>Top left / right</span><span>Previous / next desktop</span></li>
+        <li><span>Bottom right</span><span>Next Rex pane</span></li>
+        <li><span>Bottom left</span><span>Drag lock (long selections)</span></li>
+      </ul>
+    </div>
+
+    <div class="panel set-panel">
+      <h2><i style="background:var(--set)"></i>Settings: NAV + click right wheel</h2>
+      <ul>
+        <li><span>Top left</span><span>DPI 400·800·<b>1200</b>·1600·2400 (blinks 1–5×)</span></li>
+        <li><span>Top right</span><span>LED brightness (4 steps)</span></li>
+        <li><span>Top left left</span><span>Bootloader (ready to flash)</span></li>
+        <li><span>Either wheel</span><span>Volume</span></li>
+        <li><span>Exit</span><span>Top right right or right wheel click</span></li>
+      </ul>
+    </div>
+
+    <div class="panel">
+      <h2>LEDs: Rex status</h2>
+      <div class="leds">
+        <span><b style="background:#3d6ef0"></b>Idle</span>
+        <span><b style="background:#0b1f8a"></b>Working (slow pulse)</span>
+        <span><b style="background:#f29a1d"></b>Waiting on you (pulses 10 s)</span>
+        <span><b style="background:#e03131"></b>Error (fast pulse 5 s)</span>
+        <span><b style="background:#2fb344"></b>Done, unseen</span>
+        <span><b style="background:#22c7d6"></b>NAV held</span>
+        <span><b style="background:#fff;border:1px solid #bbb"></b>Drag lock</span>
+        <span><b style="background:#d633d6"></b>Settings</span>
+      </div>
+      <p style="font-size:7.5pt;color:var(--muted);margin-top:3px">Pulses settle to solid. Layer colors win while you use them.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Notes</h2>
+      <p>Pointer accel is in the firmware (0.5× → 2.5×): keep macOS <b>Pointer acceleration</b> off.</p>
+      <p style="margin-top:3px">Scrolling + desktop switching run via the Mac helper (<b>ploopy-agent</b>). Back / Forward wait 220 ms for a double click; a NAV tap waits 250 ms.</p>
+    </div>
+
+    <div class="foot">
+      Rebuild: <code>~/.config/ploopy/aplus/build.sh flash</code><br>
+      Bootloader: Settings › Top left left, or hold <b>Bottom left</b> while plugging in.
+    </div>
+  </aside>
+</main>
+</body>
+</html>
