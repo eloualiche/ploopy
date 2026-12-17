@@ -26,7 +26,7 @@ final class RexMonitor: @unchecked Sendable {
     }()
     private let board: StatusBoard
     private let onChange: () -> Void
-    private let rex: String?
+    private var rex: String?  // looked up again while missing (Rex installed later)
 
     private var streams: [String: pid_t] = [:]  // session id -> `rex events` pid
     private var splitters: [String: LineSplitter] = [:]
@@ -45,17 +45,30 @@ final class RexMonitor: @unchecked Sendable {
         rex = Self.findRex()
     }
 
-    static func findRex() -> String? {
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        let fallback = FileManager.default.homeDirectoryForCurrentUser.path
-            + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
-        return (path.split(separator: ":").map { "\($0)/rex" } + [fallback])
+    static let defaultFallback = FileManager.default.homeDirectoryForCurrentUser.path
+        + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+    /// The first executable `rex` on `searchPath`, else `fallback` (where the
+    /// Rex app keeps it; launchd's PATH does not include it).
+    static func findRex(searchPath: String = ProcessInfo.processInfo.environment["PATH"] ?? "",
+                        fallback: String = defaultFallback) -> String? {
+        (searchPath.split(separator: ":").map { "\($0)/rex" } + [fallback])
             .first { access($0, X_OK) == 0 }
     }
 
     func start() {
-        if rex == nil { log("rex not found; LEDs stay idle") }
+        if rex == nil { log("rex not found; LEDs stay idle until it is installed") }
         poll()
+    }
+
+    /// Before each poll: find rex if it was missing or has gone away.
+    private func refreshRex() {
+        if let rex, access(rex, X_OK) == 0 { return }
+        let found = Self.findRex()
+        if found != rex {
+            log(found.map { "rex found at \($0)" } ?? "rex not found; LEDs stay idle until it is installed")
+        }
+        rex = found
     }
 
     /// Stops every event stream within about a second (SIGTERM, then
@@ -115,6 +128,7 @@ final class RexMonitor: @unchecked Sendable {
     // MARK: polling
 
     private func poll() {
+        refreshRex()
         call(["ls", "--json"]) { [self] data in
             guard let data, let sessions = parseSessions(data) else {
                 failed("rex ls failed")
