@@ -58,6 +58,20 @@ private func write(_ text: String) -> URL {
     #expect(logged.count == 2)
 }
 
+@Test func wheelMomentumDefaults() {
+    let c = ScrollConfig()
+    #expect(c.leftWheelMomentum == false)
+    #expect(c.rightWheelMomentum == true)
+}
+
+// Codex #14: upper bounds.
+@Test func hugeValuesFallBack() {
+    var logged: [String] = []
+    let c = AgentConfig.load(from: write(#"{"scroll":{"pxPerUnit":1e308,"ballAccel":1e6,"gainMax":1e9,"ballGainMax":1e9}}"#)) { logged.append($0) }
+    #expect(c.scroll == ScrollConfig())
+    #expect(logged.count == 4)
+}
+
 @Test func onlyAppDecodes() {
     let c = AgentConfig.load(from: write(#"{"onlyApp":"ledtest"}"#)) { _ in }
     #expect(c.onlyApp == "ledtest")

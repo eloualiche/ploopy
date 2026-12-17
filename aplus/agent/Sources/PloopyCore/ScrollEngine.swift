@@ -49,9 +49,16 @@ public final class ScrollEngine {
         min(top, 1 + strength * pow(max(speed - low, 0), exponent))
     }
 
+    /// Most pixels one report may add: keeps every value finite whatever the config.
+    static let maxPx = 100_000.0
+
+    private static func bounded(_ v: Double) -> Double {
+        v.isFinite ? min(max(v, -maxPx), maxPx) : 0
+    }
+
     private func add(_ dy: Double, _ dx: Double, at t: TimeInterval, ball: Bool) {
-        pendY += dy * c.signY
-        pendX += dx * c.signX
+        pendY = Self.bounded(pendY + Self.bounded(dy) * c.signY)
+        pendX = Self.bounded(pendX + Self.bounded(dx) * c.signX)
         lastIn = t
         fromBall = ball
     }
@@ -98,10 +105,13 @@ public final class ScrollEngine {
             // Keep the last real rolling speed while waiting to call it a release.
             if t - lastIn > c.releaseS {
                 out.append(ScrollEvent(dy: 0, dx: 0, phase: 4, momentum: 0))
-                let glide = fromBall ? c.ballMomentum : c.momentum
-                if glide && hypot(vy, vx) > c.momentumMinSpeed {
-                    my = vy * c.momentumShare
-                    mx = vx * c.momentumShare
+                // Which axes glide: the ball's both or neither; the left wheel
+                // drives vertical (v) and the right wheel horizontal (h).
+                let gy = (fromBall ? c.ballMomentum : c.leftWheelMomentum) ? vy : 0
+                let gx = (fromBall ? c.ballMomentum : c.rightWheelMomentum) ? vx : 0
+                if hypot(gy, gx) > c.momentumMinSpeed {
+                    my = gy * c.momentumShare
+                    mx = gx * c.momentumShare
                     out.append(ScrollEvent(dy: my, dx: mx, phase: 0, momentum: 1))
                     state = .momentum
                 } else {

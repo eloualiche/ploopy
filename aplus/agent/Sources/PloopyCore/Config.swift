@@ -9,7 +9,8 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
     public var speedLow = 2.5              // below this, gain 1
     public var speedHigh = 15.0            // at/above this, full gain
     public var releaseS = 0.05             // no motion this long = fingers off
-    public var momentum = true             // wheels glide after a fast roll
+    public var leftWheelMomentum = false   // left wheel (vertical): stops dead
+    public var rightWheelMomentum = true   // right wheel (horizontal): glides after a fast roll
     public var momentumShare = 0.4         // share of the release speed that glides
     public var momentumMinSpeed = 6.0      // px per frame: only fast rolls glide
     public var momentumDecay = 0.92        // per 8 ms frame (~0.3 s glide)
@@ -40,7 +41,8 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
         speedLow = try v(.speedLow, d.speedLow)
         speedHigh = try v(.speedHigh, d.speedHigh)
         releaseS = try v(.releaseS, d.releaseS)
-        momentum = try v(.momentum, d.momentum)
+        leftWheelMomentum = try v(.leftWheelMomentum, d.leftWheelMomentum)
+        rightWheelMomentum = try v(.rightWheelMomentum, d.rightWheelMomentum)
         momentumShare = try v(.momentumShare, d.momentumShare)
         momentumMinSpeed = try v(.momentumMinSpeed, d.momentumMinSpeed)
         momentumDecay = try v(.momentumDecay, d.momentumDecay)
@@ -64,21 +66,22 @@ public struct ScrollConfig: Codable, Equatable, Sendable {
                 self[keyPath: kp] = d[keyPath: kp]
             }
         }
-        check("pxPerUnit", \.pxPerUnit) { $0 > 0 }
-        check("gainMax", \.gainMax) { $0 >= 1 }
+        // Upper bounds keep a typo (1e308) from overflowing to an endless glide.
+        check("pxPerUnit", \.pxPerUnit) { $0 > 0 && $0 <= 10 }
+        check("gainMax", \.gainMax) { $0 >= 1 && $0 <= 50 }
         check("speedLow", \.speedLow) { $0 >= 0 && $0 < speedHigh }
-        check("speedHigh", \.speedHigh) { $0 > speedLow }
+        check("speedHigh", \.speedHigh) { $0 > speedLow && $0 <= 1000 }
         check("releaseS", \.releaseS) { $0 > 0 && $0 <= 1 }
         check("momentumShare", \.momentumShare) { $0 > 0 && $0 <= 1 }
-        check("momentumMinSpeed", \.momentumMinSpeed) { $0 >= 0.5 }
+        check("momentumMinSpeed", \.momentumMinSpeed) { $0 >= 0.5 && $0 <= 1000 }
         check("momentumDecay", \.momentumDecay) { $0 >= 0 && $0 < 1 }
         check("signY", \.signY) { $0 == 1 || $0 == -1 }
         check("signX", \.signX) { $0 == 1 || $0 == -1 }
-        check("ballPxPerCount", \.ballPxPerCount) { $0 > 0 }
-        check("ballSpeedLow", \.ballSpeedLow) { $0 >= 0 }
-        check("ballAccel", \.ballAccel) { $0 >= 0 }
+        check("ballPxPerCount", \.ballPxPerCount) { $0 > 0 && $0 <= 10 }
+        check("ballSpeedLow", \.ballSpeedLow) { $0 >= 0 && $0 <= 100 }
+        check("ballAccel", \.ballAccel) { $0 >= 0 && $0 <= 100 }
         check("ballAccelExponent", \.ballAccelExponent) { $0 >= 1 && $0 <= 3 }
-        check("ballGainMax", \.ballGainMax) { $0 >= 1 }
+        check("ballGainMax", \.ballGainMax) { $0 >= 1 && $0 <= 100 }
         check("ballSpeedSmoothing", \.ballSpeedSmoothing) { $0 > 0 && $0 <= 1 }
     }
 }

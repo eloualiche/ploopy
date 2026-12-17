@@ -56,14 +56,14 @@ private func run(_ e: ScrollEngine, from: Double, to: Double) -> [(Double, [Scro
     #expect(same(e.step(at: 1.016), [ev(-25.92, 0, 2, 0)]))
 }
 
-@Test func wheelReleaseGlides() {
+@Test func rightWheelReleaseGlides() {
     let e = ScrollEngine(ScrollConfig())
-    e.feedWheel(v: 1000, h: 0, at: 1.0)
-    #expect(same(e.step(at: 1.008), [ev(-280, 0, 1, 0)]))
+    e.feedWheel(v: 0, h: 1000, at: 1.0)
+    #expect(same(e.step(at: 1.008), [ev(0, -280, 1, 0)]))
     let frames = run(e, from: 1.016, to: 2.0)
     #expect(abs(frames[0].0 - 1.056) < 1e-6)
-    #expect(same(frames[0].1, [ev(0, 0, 4, 0), ev(-56, 0, 0, 1)]))
-    #expect(same(frames[1].1, [ev(-51.52, 0, 0, 2)]))
+    #expect(same(frames[0].1, [ev(0, 0, 4, 0), ev(0, -56, 0, 1)]))
+    #expect(same(frames[1].1, [ev(0, -51.52, 0, 2)]))
     let last = frames.last!
     #expect(abs(last.0 - 1.512) < 1e-6)
     #expect(same(last.1, [ev(0, 0, 0, 3)]))
@@ -109,11 +109,54 @@ private func fastBall(_ e: ScrollEngine) -> [[ScrollEvent]] {
 
 @Test func inputDuringMomentumEndsItFirst() {
     let e = ScrollEngine(ScrollConfig())
-    e.feedWheel(v: 1000, h: 0, at: 1.0)
+    e.feedWheel(v: 0, h: 1000, at: 1.0)
     _ = run(e, from: 1.008, to: 1.1)  // gliding by now
     #expect(!e.isIdle)
-    e.feedWheel(v: 100, h: 0, at: 1.1)
-    #expect(same(e.step(at: 1.104), [ev(0, 0, 0, 3), ev(-8, 0, 1, 0)]))
+    e.feedWheel(v: 0, h: 100, at: 1.1)
+    #expect(same(e.step(at: 1.104), [ev(0, 0, 0, 3), ev(0, -8, 1, 0)]))
+}
+
+// The left (vertical) wheel stops dead by default.
+@Test func leftWheelStopsDead() {
+    let e = ScrollEngine(ScrollConfig())
+    e.feedWheel(v: 1000, h: 0, at: 1.0)
+    #expect(same(e.step(at: 1.008), [ev(-280, 0, 1, 0)]))
+    let after = run(e, from: 1.016, to: 2.0)
+    #expect(after.count == 1)
+    #expect(same(after[0].1, [ev(0, 0, 4, 0)]))
+    #expect(e.isIdle)
+}
+
+@Test func leftWheelMomentumOptIn() {
+    var c = ScrollConfig()
+    c.leftWheelMomentum = true
+    let e = ScrollEngine(c)
+    e.feedWheel(v: 1000, h: 0, at: 1.0)
+    _ = e.step(at: 1.008)
+    let frames = run(e, from: 1.016, to: 2.0)
+    #expect(same(frames[0].1, [ev(0, 0, 4, 0), ev(-56, 0, 0, 1)]))
+}
+
+// Both wheels at once: only the right wheel's axis glides.
+@Test func onlyRightWheelAxisGlides() {
+    let e = ScrollEngine(ScrollConfig())
+    e.feedWheel(v: 1000, h: 1000, at: 1.0)
+    _ = e.step(at: 1.008)
+    let frames = run(e, from: 1.016, to: 2.0)
+    #expect(same(frames[0].1, [ev(0, 0, 4, 0), ev(0, -56, 0, 1)]))
+}
+
+// Codex #14: absurd (unvalidated) gains must not make an endless glide or post inf/nan.
+@Test func extremeGainCannotGlideForever() {
+    var c = ScrollConfig()
+    c.pxPerUnit = 1e308
+    let e = ScrollEngine(c)
+    e.feedWheel(v: 0, h: 30000, at: 1.0)
+    var events: [ScrollEvent] = []
+    var t = 1.008
+    for _ in 0..<2000 { events += e.step(at: t); t += 0.008 }
+    #expect(e.isIdle)
+    #expect(events.allSatisfy { $0.dy.isFinite && $0.dx.isFinite })
 }
 
 @Test func slowWheelNoGlide() {
