@@ -1,0 +1,105 @@
+import Foundation
+
+/// Scroll tuning. Defaults are the values the Python helper used (2026-12-17).
+/// Wheel speeds are sensor units per ms (5760 units = one turn); ball speeds
+/// are counts per ms (1200 counts = one inch at 1200 DPI); px values are points.
+public struct ScrollConfig: Codable, Equatable, Sendable {
+    public var pxPerUnit = 0.08            // slow wheel: one turn ~ 460 px
+    public var gainMax = 3.5               // fast spins scroll up to 3.5x further
+    public var speedLow = 2.5              // below this, gain 1
+    public var speedHigh = 15.0            // at/above this, full gain
+    public var releaseS = 0.05             // no motion this long = fingers off
+    public var momentum = true             // wheels glide after a fast roll
+    public var momentumShare = 0.4         // share of the release speed that glides
+    public var momentumMinSpeed = 6.0      // px per frame: only fast rolls glide
+    public var momentumDecay = 0.92        // per 8 ms frame (~0.3 s glide)
+    public var signY = 1.0                 // -1 flips a direction
+    public var signX = 1.0
+    public var ballPxPerCount = 0.15       // slow ball: one inch ~ 180 px
+    public var ballGainMax = 6.0           // fast flicks: up to 6x
+    public var ballSpeedLow = 0.6
+    public var ballSpeedHigh = 6.0
+    public var ballSpeedSmoothing = 0.35   // share of each new speed sample
+    public var ballMomentum = false        // ball stops = page stops
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ScrollConfig()
+        func v<T: Decodable>(_ k: CodingKeys, _ def: T) throws -> T {
+            try c.decodeIfPresent(T.self, forKey: k) ?? def
+        }
+        pxPerUnit = try v(.pxPerUnit, d.pxPerUnit)
+        gainMax = try v(.gainMax, d.gainMax)
+        speedLow = try v(.speedLow, d.speedLow)
+        speedHigh = try v(.speedHigh, d.speedHigh)
+        releaseS = try v(.releaseS, d.releaseS)
+        momentum = try v(.momentum, d.momentum)
+        momentumShare = try v(.momentumShare, d.momentumShare)
+        momentumMinSpeed = try v(.momentumMinSpeed, d.momentumMinSpeed)
+        momentumDecay = try v(.momentumDecay, d.momentumDecay)
+        signY = try v(.signY, d.signY)
+        signX = try v(.signX, d.signX)
+        ballPxPerCount = try v(.ballPxPerCount, d.ballPxPerCount)
+        ballGainMax = try v(.ballGainMax, d.ballGainMax)
+        ballSpeedLow = try v(.ballSpeedLow, d.ballSpeedLow)
+        ballSpeedHigh = try v(.ballSpeedHigh, d.ballSpeedHigh)
+        ballSpeedSmoothing = try v(.ballSpeedSmoothing, d.ballSpeedSmoothing)
+        ballMomentum = try v(.ballMomentum, d.ballMomentum)
+    }
+
+    /// Replaces each out-of-range value with its default, logging one line per value.
+    mutating func validate(log: (String) -> Void) {
+        let d = ScrollConfig()
+        func check(_ name: String, _ kp: WritableKeyPath<ScrollConfig, Double>, _ ok: (Double) -> Bool) {
+            if !ok(self[keyPath: kp]) {
+                log("config: \(name)=\(self[keyPath: kp]) out of range, using \(d[keyPath: kp])")
+                self[keyPath: kp] = d[keyPath: kp]
+            }
+        }
+        check("pxPerUnit", \.pxPerUnit) { $0 > 0 }
+        check("gainMax", \.gainMax) { $0 >= 1 }
+        check("speedLow", \.speedLow) { $0 >= 0 && $0 < speedHigh }
+        check("speedHigh", \.speedHigh) { $0 > speedLow }
+        check("releaseS", \.releaseS) { $0 > 0 && $0 <= 1 }
+        check("momentumShare", \.momentumShare) { $0 > 0 && $0 <= 1 }
+        check("momentumMinSpeed", \.momentumMinSpeed) { $0 >= 0.5 }
+        check("momentumDecay", \.momentumDecay) { $0 >= 0 && $0 < 1 }
+        check("signY", \.signY) { $0 == 1 || $0 == -1 }
+        check("signX", \.signX) { $0 == 1 || $0 == -1 }
+        check("ballPxPerCount", \.ballPxPerCount) { $0 > 0 }
+        check("ballGainMax", \.ballGainMax) { $0 >= 1 }
+        check("ballSpeedLow", \.ballSpeedLow) { $0 >= 0 && $0 < ballSpeedHigh }
+        check("ballSpeedHigh", \.ballSpeedHigh) { $0 > ballSpeedLow }
+        check("ballSpeedSmoothing", \.ballSpeedSmoothing) { $0 > 0 && $0 <= 1 }
+    }
+}
+
+public struct AgentConfig: Codable, Equatable, Sendable {
+    public var scroll = ScrollConfig()
+    /// Only count Rex statuses from this app (led_test.sh uses "ledtest").
+    public var onlyApp: String?
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        scroll = try c.decodeIfPresent(ScrollConfig.self, forKey: .scroll) ?? ScrollConfig()
+        onlyApp = try c.decodeIfPresent(String.self, forKey: .onlyApp)
+    }
+
+    /// Reads the JSON config. A missing file gives the defaults silently; a
+    /// malformed one gives the defaults with one log line, never a crash.
+    public static func load(from url: URL, log: (String) -> Void) -> AgentConfig {
+        guard let data = try? Data(contentsOf: url) else { return AgentConfig() }
+        do {
+            var config = try JSONDecoder().decode(AgentConfig.self, from: data)
+            config.scroll.validate(log: log)
+            return config
+        } catch {
+            log("config: \(url.path): \(error), using defaults")
+            return AgentConfig()
+        }
+    }
+}

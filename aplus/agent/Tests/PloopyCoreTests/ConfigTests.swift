@@ -1,0 +1,49 @@
+import Foundation
+import Testing
+@testable import PloopyCore
+
+private func write(_ text: String) -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ploopy-config-\(UUID().uuidString).json")
+    try! text.write(to: url, atomically: true, encoding: .utf8)
+    return url
+}
+
+@Test func defaultsWhenMissing() {
+    var logged: [String] = []
+    let url = URL(fileURLWithPath: "/nonexistent/ploopy.json")
+    let c = AgentConfig.load(from: url) { logged.append($0) }
+    #expect(c == AgentConfig())
+    #expect(c.scroll.ballMomentum == false)
+    #expect(c.scroll.momentumDecay == 0.92)
+    #expect(logged.isEmpty)
+}
+
+@Test func partialOverride() {
+    let c = AgentConfig.load(from: write(#"{"scroll":{"ballGainMax":4}}"#)) { _ in }
+    #expect(c.scroll.ballGainMax == 4)
+    #expect(c.scroll.ballPxPerCount == 0.15)
+}
+
+@Test func malformedFallsBack() {
+    var logged: [String] = []
+    let c = AgentConfig.load(from: write(#"{"scroll":"#)) { logged.append($0) }
+    #expect(c == AgentConfig())
+    #expect(logged.count == 1)
+    #expect(logged.first?.contains("using defaults") == true)
+}
+
+@Test func outOfRangeFallsBack() {
+    var logged: [String] = []
+    let c = AgentConfig.load(from: write(#"{"scroll":{"momentumDecay":1.5,"speedLow":20}}"#)) { logged.append($0) }
+    #expect(c.scroll.momentumDecay == 0.92)
+    #expect(c.scroll.speedLow == 2.5)
+    #expect(logged.count == 2)
+    #expect(logged.allSatisfy { $0.contains("out of range") })
+}
+
+@Test func onlyAppDecodes() {
+    let c = AgentConfig.load(from: write(#"{"onlyApp":"ledtest"}"#)) { _ in }
+    #expect(c.onlyApp == "ledtest")
+    #expect(c.scroll == ScrollConfig())
+}
