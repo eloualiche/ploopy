@@ -17,15 +17,15 @@ into a QMK tree to build.
 - `build.sh`: copies the keymap into the fork and compiles it. `./build.sh flash`
   also copies the firmware onto the A+ once it's in bootloader mode.
 - `cheatsheet.html` / `cheatsheet.pdf`: a printable reference card.
-- `host/`: the macOS helper. It talks to the A+ over raw HID to:
-  - turn wheel and ball motion into smooth, trackpad-style scrolling;
+- `agent/`: the macOS helper, `ploopy-agent` (Swift). It talks to the A+ over
+  raw HID to:
+  - turn wheel and ball motion into smooth, trackpad-style scrolling, with an
+    acceleration curve on the ball;
   - switch desktops (through InstantSpaceSwitcher's CLI when it's installed);
-  - show Rex terminal status (working, done,
-    blocked, error) on the A+ LEDs.
+  - show Rex terminal status (working, done, blocked, error) on the A+ LEDs.
 
-  `ploopy_agent.c` is a small native program that holds the macOS permission
-  to post input events and runs `rex_leds.py` as a child. A Swift rewrite is
-  planned in `docs/superpowers/plans/`.
+  See `agent/README.md` for install, permission and tuning.
+- `host/led_test.sh`: walks the LEDs through every status.
 
 The firmware works without the helper: wheels and ball scrolling fall back to
 ordinary scroll-wheel steps.
