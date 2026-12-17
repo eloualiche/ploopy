@@ -18,7 +18,7 @@ scroll-wheel steps after at most 90 s; when it stops cleanly, at once.
 ```sh
 ./install.sh            # build, sign, install to ~/.local/libexec/ploopy-agent
 ./install.sh --launchd  # also (re)load the LaunchAgent io.github.eloualiche.ploopy-agent
-swift test              # unit tests (scroll engine, reports, Rex status, config)
+swift test              # unit tests (scroll engine, reports, Rex status, config, subprocesses)
 ```
 
 The agent needs permission to post input events (System Settings > Privacy &
@@ -50,14 +50,15 @@ Wheels (speeds in sensor units per ms; 5760 units = one turn):
 
 | Key | Default | Range | Meaning |
 |---|---|---|---|
-| `pxPerUnit` | 0.08 | > 0 | slow rolling: one turn ~ 460 px |
-| `gainMax` | 3.5 | ≥ 1 | fast spins scroll up to this many times further |
+| `pxPerUnit` | 0.08 | (0, 10] | slow rolling: one turn ~ 460 px |
+| `gainMax` | 3.5 | [1, 50] | fast spins scroll up to this many times further |
 | `speedLow` | 2.5 | ≥ 0, < `speedHigh` | below this, gain 1 |
-| `speedHigh` | 15 | > `speedLow` | at/above this, full gain (S-curve between) |
+| `speedHigh` | 15 | > `speedLow`, ≤ 1000 | at/above this, full gain (S-curve between) |
 | `releaseS` | 0.05 | (0, 1] | no motion this long = fingers off |
-| `momentum` | true | | glide after a fast roll |
+| `leftWheelMomentum` | false | | left wheel (vertical) glides after a fast roll |
+| `rightWheelMomentum` | true | | right wheel (horizontal) glides after a fast roll |
 | `momentumShare` | 0.4 | (0, 1] | share of the release speed that glides |
-| `momentumMinSpeed` | 6 | ≥ 0.5 | px per 8 ms frame: only faster rolls glide |
+| `momentumMinSpeed` | 6 | [0.5, 1000] | px per 8 ms frame: only faster rolls glide |
 | `momentumDecay` | 0.92 | [0, 1) | per 8 ms frame (~0.3 s glide) |
 | `signY`, `signX` | 1 | ±1 | flip a direction |
 
@@ -67,11 +68,11 @@ inch at 1200 DPI). Gain is a power curve on the smoothed speed `s`:
 
 | Key | Default | Range | Meaning |
 |---|---|---|---|
-| `ballPxPerCount` | 0.15 | > 0 | slow rolling: one inch ~ 180 px |
-| `ballSpeedLow` | 0.6 | ≥ 0 | acceleration starts here (~0.5 in/s) |
-| `ballAccel` | 0.5 | ≥ 0 | strength |
+| `ballPxPerCount` | 0.15 | (0, 10] | slow rolling: one inch ~ 180 px |
+| `ballSpeedLow` | 0.6 | [0, 100] | acceleration starts here (~0.5 in/s) |
+| `ballAccel` | 0.5 | [0, 100] | strength |
 | `ballAccelExponent` | 1.5 | [1, 3] | steepness: 1 linear, 2 quadratic |
-| `ballGainMax` | 15 | ≥ 1 | cap |
+| `ballGainMax` | 15 | [1, 100] | cap |
 | `ballSpeedSmoothing` | 0.35 | (0, 1] | share of each new speed sample |
 | `ballMomentum` | false | | glide after ball scrolling |
 

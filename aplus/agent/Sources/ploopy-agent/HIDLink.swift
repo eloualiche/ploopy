@@ -11,7 +11,11 @@ final class HIDLink: @unchecked Sendable {
     private let manager: IOHIDManager
     private var device: IOHIDDevice?
     private var waiting: IOHIDDevice?  // matched, but opening it failed: retrying
-    private var sendFailing = false
+    /// Writes block until the report is out, so they run here, never on the
+    /// agent queue (whose 8 ms scroll frames they could stall).
+    private let writer = DispatchQueue(label: "hid-write")
+    private var generation = 0          // bumped on connect/lose (agent queue)
+    private var sendFailing = false     // writer queue only
 
     var connected: Bool { device != nil }
 
@@ -68,7 +72,7 @@ final class HIDLink: @unchecked Sendable {
     private func connect(_ dev: IOHIDDevice) {
         waiting = nil
         device = dev
-        sendFailing = false
+        generation += 1
         log("A+ connected")
         onConnect()
     }
@@ -88,16 +92,36 @@ final class HIDLink: @unchecked Sendable {
         if dev == waiting { waiting = nil }
         guard dev == device else { return }
         device = nil
+        generation += 1
         log("A+ lost")
     }
 
-    /// Sends one 32-byte output report (report ID 0). False if not sent.
+    /// Sends one 32-byte output report (report ID 0) on the writer queue;
+    /// `done` runs on the agent queue: false if not sent, or if the device was
+    /// lost or replaced meanwhile.
+    func send(_ bytes: [UInt8], done: @escaping @Sendable (Bool) -> Void) {
+        guard let device else {
+            done(false)
+            return
+        }
+        let gen = generation
+        writer.async { [self] in
+            let ok = write(device, bytes)
+            queue.async { [self] in done(ok && gen == generation) }
+        }
+    }
+
+    /// Synchronous send, for shutdown only (waits for any write in flight).
+    func sendNow(_ bytes: [UInt8]) -> Bool {
+        guard let device else { return false }
+        return writer.sync { write(device, bytes) }
+    }
+
     /// The manager can report a device as matched even when opening it failed
     /// (another process held it exclusively): then sends fail, so a failed send
     /// tries to open the device again and resends once. The agent retries
     /// failed sends every second, so this recovers once the device is free.
-    func send(_ bytes: [UInt8]) -> Bool {
-        guard let device else { return false }
+    private func write(_ device: IOHIDDevice, _ bytes: [UInt8]) -> Bool {
         func setReport() -> IOReturn {
             bytes.withUnsafeBufferPointer {
                 IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, $0.baseAddress!, $0.count)

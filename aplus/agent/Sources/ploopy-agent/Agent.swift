@@ -24,6 +24,7 @@ final class Agent: @unchecked Sendable {
     private var sentStatus: Status?
     private var sentSmooth: Bool?
     private var lastSend = 0.0
+    private var sending = false  // one status write in flight at a time
 
     init(config: AgentConfig) {
         self.config = config
@@ -94,18 +95,24 @@ final class Agent: @unchecked Sendable {
     /// Sends status when it changed, when the smooth flag changed, or as the
     /// heartbeat. A failed send is retried on the next housekeeping tick.
     private func sendStatus() {
-        guard hid.connected else { return }
+        guard hid.connected, !sending else { return }
         let smooth = canPost
-        let due = status != sentStatus || smooth != sentSmooth || Self.now() - lastSend > Self.heartbeatS
+        let s = status
+        let due = s != sentStatus || smooth != sentSmooth || Self.now() - lastSend > Self.heartbeatS
         guard due else { return }
-        guard hid.send(statusReport(status, smooth: smooth)) else {
-            sentStatus = nil
-            return
+        sending = true
+        hid.send(statusReport(s, smooth: smooth)) { [unowned self] ok in
+            sending = false
+            guard ok else {
+                sentStatus = nil  // retried on the next housekeeping tick
+                return
+            }
+            if s != sentStatus { log("status: \(s.rawValue)") }
+            sentStatus = s
+            sentSmooth = smooth
+            lastSend = Self.now()
+            sendStatus()  // in case the status changed while this one was in flight
         }
-        if status != sentStatus { log("status: \(status.rawValue)") }
-        sentStatus = status
-        sentSmooth = smooth
-        lastSend = Self.now()
     }
 
     private func housekeep() {
@@ -183,7 +190,7 @@ final class Agent: @unchecked Sendable {
     private func shutDown() {
         if hid.connected {
             for _ in 0..<3 {
-                if hid.send(statusReport(status, smooth: false)) { break }
+                if hid.sendNow(statusReport(status, smooth: false)) { break }
                 usleep(50_000)
             }
         }
