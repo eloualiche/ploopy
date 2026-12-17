@@ -18,7 +18,12 @@ final class RexMonitor: @unchecked Sendable {
     static let callTimeoutS = 30.0
 
     private let queue: DispatchQueue
-    private let calls = DispatchQueue(label: "rex-calls", attributes: .concurrent)
+    /// One-shot `rex` calls block a thread each; at most four at a time.
+    private let calls: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 4
+        return q
+    }()
     private let board: StatusBoard
     private let onChange: () -> Void
     private let rex: String?
@@ -28,6 +33,7 @@ final class RexMonitor: @unchecked Sendable {
     /// Kept alive while streaming: a FileHandle closes its fd when freed, and
     /// the readability handler does not retain it.
     private var pipes: [String: FileHandle] = [:]
+    private var readsInFlight: Set<String> = []  // blocks being read now
     private var failures = 0
     private var online: Bool?
     private var lastResync = -Double.infinity
@@ -52,14 +58,36 @@ final class RexMonitor: @unchecked Sendable {
         poll()
     }
 
-    /// SIGTERM to every event stream, then reap them.
+    /// Stops every event stream within about a second (SIGTERM, then
+    /// SIGKILL). Blocks the agent queue; for shutdown only.
     func stopAll() {
-        for pid in streams.values { kill(pid, SIGTERM) }
-        for pid in streams.values {
-            var status: Int32 = 0
-            waitpid(pid, &status, 0)
+        let pids = Array(streams.values)
+        for sid in Array(streams.keys) { detach(sid) }
+        for pid in pids { kill(pid, SIGTERM) }
+        let deadline = Date() + 1
+        for pid in pids where waitExit(pid, until: deadline) == nil {
+            kill(pid, SIGKILL)
+            _ = waitExit(pid, until: Date() + 1)
         }
-        streams.removeAll()
+    }
+
+    /// Forgets a stream: no more reads, bookkeeping dropped. The pipe closes
+    /// when its last reference goes; closing it here could race a read in
+    /// progress, and FileHandle raises (uncatchably) on a closed descriptor.
+    private func detach(_ sid: String) {
+        pipes[sid]?.readabilityHandler = nil
+        pipes[sid] = nil
+        streams[sid] = nil
+        splitters[sid] = nil
+    }
+
+    /// Detaches a stream and stops its process in the background (SIGTERM,
+    /// SIGKILL after a second, always reaped). Used for EOF, a vanished
+    /// session, and going offline.
+    private func retire(_ sid: String) {
+        guard let pid = streams[sid] else { return }
+        detach(sid)
+        DispatchQueue.global().async { terminate(pid, grace: 1) }
     }
 
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -76,21 +104,11 @@ final class RexMonitor: @unchecked Sendable {
             return
         }
         let queue = self.queue
-        calls.async {
-            guard let child = try? spawn(rex, ["--autostart=false"] + args, captureStdout: true),
-                  let out = child.stdout
-            else {
-                queue.async { done(nil) }
-                return
-            }
-            let killer = DispatchWorkItem { kill(child.pid, SIGKILL) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + Self.callTimeoutS, execute: killer)
-            let data = out.readDataToEndOfFile()
-            killer.cancel()
-            var status: Int32 = 0
-            waitpid(child.pid, &status, 0)
-            let exitedCleanly = status & 0x7f == 0 && (status >> 8) & 0xff == 0
-            queue.async { done(exitedCleanly ? data : nil) }
+        calls.addOperation {
+            let result = runCapturing(rex, ["--autostart=false"] + args, timeout: Self.callTimeoutS)
+            let ok = result.map { $0.status & 0x7f == 0 && ($0.status >> 8) & 0xff == 0 } ?? false
+            let data = ok ? result?.data : nil
+            queue.async { done(data) }
         }
     }
 
@@ -107,7 +125,7 @@ final class RexMonitor: @unchecked Sendable {
             failures = 0
             let live = Set(sessions)
             for sid in live where streams[sid] == nil { follow(sid) }
-            for (sid, pid) in streams where !live.contains(sid) { kill(pid, SIGTERM) }
+            for sid in Array(streams.keys) where !live.contains(sid) { retire(sid) }
             if Self.now() - lastResync > Self.resyncS {
                 lastResync = Self.now()
                 resync()
@@ -122,6 +140,7 @@ final class RexMonitor: @unchecked Sendable {
         failures += 1
         if failures >= Self.offlineAfter && online != false {
             log("local: offline (\(why))")
+            for sid in Array(streams.keys) { retire(sid) }
             board.prune(keeping: [])
             onChange()
             online = false
@@ -141,8 +160,11 @@ final class RexMonitor: @unchecked Sendable {
     }
 
     /// A failed read leaves the block as it was; the next resync retries.
+    /// A block already being read is not read twice (seeds and resyncs overlap).
     private func readBlock(_ block: String) {
+        guard readsInFlight.insert(block).inserted else { return }
         call(["-s", block, "block", "call", "-b", block, "program_status"]) { [self] data in
+            readsInFlight.remove(block)
             guard let data else { return }
             board.setBlock(block, parseProgramStatus(data))
             onChange()
@@ -178,15 +200,7 @@ final class RexMonitor: @unchecked Sendable {
         guard !chunk.isEmpty else {
             // EOF: the stream (or its session) ended. Forget it so the next
             // poll restarts it if the session still exists.
-            if streams[sid] == pid {
-                streams[sid] = nil
-                splitters[sid] = nil
-                pipes[sid] = nil
-            }
-            calls.async {
-                var status: Int32 = 0
-                waitpid(pid, &status, 0)
-            }
+            if streams[sid] == pid { retire(sid) }
             return
         }
         guard streams[sid] == pid else { return }

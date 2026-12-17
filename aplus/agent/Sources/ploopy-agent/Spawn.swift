@@ -60,3 +60,69 @@ func reap(_ pid: pid_t) -> Int32? {
     var status: Int32 = 0
     return waitpid(pid, &status, WNOHANG) == pid ? status : nil
 }
+
+private func waitBlocking(_ pid: pid_t) {
+    var status: Int32 = 0
+    while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+}
+
+/// Reaps `pid` if it exits before `deadline`: its wait status, or nil if it
+/// is still running. A pid that is not (or no longer) our child counts as exited.
+func waitExit(_ pid: pid_t, until deadline: Date) -> Int32? {
+    var status: Int32 = 0
+    while true {
+        let r = waitpid(pid, &status, WNOHANG)
+        if r == pid { return status }
+        if r < 0 && errno != EINTR { return 0 }
+        if Date() >= deadline { return nil }
+        usleep(5_000)
+    }
+}
+
+/// SIGTERM, up to `grace` seconds to exit, then SIGKILL. Always reaps.
+func terminate(_ pid: pid_t, grace: TimeInterval) {
+    kill(pid, SIGTERM)
+    if waitExit(pid, until: Date() + grace) == nil {
+        kill(pid, SIGKILL)
+        waitBlocking(pid)
+    }
+}
+
+/// Runs a child with stdout captured and blocks until it exits. One deadline
+/// covers reading and exiting; past it the child is killed and the result is
+/// nil (also nil if it cannot start). Reading polls against the deadline, so a
+/// grandchild holding the pipe open cannot block it. The pipe is closed and
+/// the child reaped before return; it is never signalled after being reaped.
+func runCapturing(_ path: String, _ args: [String], timeout: TimeInterval) -> (status: Int32, data: Data)? {
+    guard let child = try? spawn(path, args, captureStdout: true), let out = child.stdout else { return nil }
+    defer { try? out.close() }
+    let deadline = Date() + timeout
+    let fd = out.fileDescriptor
+    var data = Data()
+    var buf = [UInt8](repeating: 0, count: 65_536)
+    var timedOut = false
+    reading: while true {
+        let remaining = deadline.timeIntervalSinceNow
+        if remaining <= 0 {
+            timedOut = true
+            break
+        }
+        var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&p, 1, Int32(min(remaining * 1000, 1000).rounded(.up)))
+        if ready < 0 && errno != EINTR { break }
+        if ready <= 0 { continue }
+        let n = read(fd, &buf, buf.count)
+        switch n {
+        case 0: break reading  // EOF
+        case ..<0 where errno == EINTR || errno == EAGAIN: continue
+        case ..<0: break reading
+        default: data.append(buf, count: n)
+        }
+    }
+    guard !timedOut, let status = waitExit(child.pid, until: deadline) else {
+        kill(child.pid, SIGKILL)  // not reaped yet, so this pid is still ours
+        waitBlocking(child.pid)
+        return nil
+    }
+    return (status, data)
+}

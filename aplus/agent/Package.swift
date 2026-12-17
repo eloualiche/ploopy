@@ -8,5 +8,6 @@ let package = Package(
         .target(name: "PloopyCore"),
         .executableTarget(name: "ploopy-agent", dependencies: ["PloopyCore"]),
         .testTarget(name: "PloopyCoreTests", dependencies: ["PloopyCore"]),
+        .testTarget(name: "AgentTests", dependencies: ["ploopy-agent"]),
     ]
 )

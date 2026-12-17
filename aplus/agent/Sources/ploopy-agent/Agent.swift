@@ -17,6 +17,7 @@ final class Agent: @unchecked Sendable {
     private var timers: [DispatchSourceProtocol] = []
     private var wakeObserver: NSObjectProtocol?
     private var tick = 0
+    private var probing = false
 
     private var status = Status.idle
     private var canPost = false
@@ -117,6 +118,7 @@ final class Agent: @unchecked Sendable {
                 canPost = p
                 log("post-event access \(p ? "granted" : "revoked")")
             }
+            if !canPost { probeFreshProcess() }
         }
         sendStatus()
     }
@@ -156,11 +158,36 @@ final class Agent: @unchecked Sendable {
         t.resume()
     }
 
-    /// SIGTERM/SIGINT: hand the wheels back to the firmware at once
-    /// (smooth = 0) instead of after its 90 s timeout.
+    /// macOS caches the posting permission per process: a grant made while
+    /// we run stays invisible to us. A fresh process of the same binary sees
+    /// it; when one does, exit and let launchd (KeepAlive) start us again.
+    private func probeFreshProcess() {
+        guard !probing, let me = Bundle.main.executablePath else { return }
+        probing = true
+        DispatchQueue.global().async { [self] in
+            let out = runCapturing(me, ["check"], timeout: 5)
+            let granted = out.map { String(decoding: $0.data, as: UTF8.self).contains("post-event access: yes") } ?? false
+            queue.async { [self] in
+                probing = false
+                if granted && !canPost {
+                    log("post-event access granted (seen by a fresh process); restarting to use it")
+                    shutDown()
+                }
+            }
+        }
+    }
+
+    /// SIGTERM/SIGINT: first hand the wheels back to the firmware
+    /// (smooth = 0) so they work at once instead of after its 90 s timeout;
+    /// then stop the Rex children (bounded, about a second).
     private func shutDown() {
+        if hid.connected {
+            for _ in 0..<3 {
+                if hid.send(statusReport(status, smooth: false)) { break }
+                usleep(50_000)
+            }
+        }
         rexMonitor.stopAll()
-        if hid.connected { _ = hid.send(statusReport(status, smooth: false)) }
         log("stopping")
         exit(0)
     }

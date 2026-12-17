@@ -1,5 +1,5 @@
 import Foundation
-import IOKit.hid
+@preconcurrency import IOKit.hid
 
 /// The A+'s raw HID interface (usage page 0xFF60), both directions, through
 /// one IOHIDManager whose callbacks run on the agent queue. The manager
@@ -10,6 +10,7 @@ final class HIDLink: @unchecked Sendable {
     private let onReport: ([UInt8]) -> Void
     private let manager: IOHIDManager
     private var device: IOHIDDevice?
+    private var waiting: IOHIDDevice?  // matched, but opening it failed: retrying
     private var sendFailing = false
 
     var connected: Bool { device != nil }
@@ -32,8 +33,8 @@ final class HIDLink: @unchecked Sendable {
         ]
         IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
         let ctx = Unmanaged.passUnretained(self).toOpaque()
-        IOHIDManagerRegisterDeviceMatchingCallback(manager, { ctx, _, _, dev in
-            Unmanaged<HIDLink>.fromOpaque(ctx!).takeUnretainedValue().matched(dev)
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, { ctx, result, _, dev in
+            Unmanaged<HIDLink>.fromOpaque(ctx!).takeUnretainedValue().matched(dev, result)
         }, ctx)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, { ctx, _, _, dev in
             Unmanaged<HIDLink>.fromOpaque(ctx!).takeUnretainedValue().removed(dev)
@@ -51,24 +52,61 @@ final class HIDLink: @unchecked Sendable {
         IOHIDManagerActivate(manager)
     }
 
-    private func matched(_ dev: IOHIDDevice) {
+    /// `result` is the manager's attempt to open the device. It fails while
+    /// another process holds the interface exclusively; then keep retrying
+    /// (1 s, doubling to 30 s) until it opens or the device goes away.
+    private func matched(_ dev: IOHIDDevice, _ result: IOReturn) {
+        guard result == kIOReturnSuccess else {
+            log(String(format: "A+ found but not opened (0x%08x); retrying", result))
+            waiting = dev
+            retryOpen(dev, delay: 1)
+            return
+        }
+        connect(dev)
+    }
+
+    private func connect(_ dev: IOHIDDevice) {
+        waiting = nil
         device = dev
         sendFailing = false
         log("A+ connected")
         onConnect()
     }
 
+    private func retryOpen(_ dev: IOHIDDevice, delay: Double) {
+        queue.asyncAfter(deadline: .now() + delay) { [self] in
+            guard waiting == dev else { return }  // removed, or opened meanwhile
+            if IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess {
+                connect(dev)
+            } else {
+                retryOpen(dev, delay: min(delay * 2, 30))
+            }
+        }
+    }
+
     private func removed(_ dev: IOHIDDevice) {
+        if dev == waiting { waiting = nil }
         guard dev == device else { return }
         device = nil
         log("A+ lost")
     }
 
     /// Sends one 32-byte output report (report ID 0). False if not sent.
+    /// The manager can report a device as matched even when opening it failed
+    /// (another process held it exclusively): then sends fail, so a failed send
+    /// tries to open the device again and resends once. The agent retries
+    /// failed sends every second, so this recovers once the device is free.
     func send(_ bytes: [UInt8]) -> Bool {
         guard let device else { return false }
-        let rc = bytes.withUnsafeBufferPointer {
-            IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, $0.baseAddress!, $0.count)
+        func setReport() -> IOReturn {
+            bytes.withUnsafeBufferPointer {
+                IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, $0.baseAddress!, $0.count)
+            }
+        }
+        var rc = setReport()
+        if rc != kIOReturnSuccess, IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess {
+            rc = setReport()
+            if rc == kIOReturnSuccess { log("A+ reopened") }
         }
         if rc != kIOReturnSuccess {
             if !sendFailing { log(String(format: "A+ send failed: 0x%08x", rc)) }
